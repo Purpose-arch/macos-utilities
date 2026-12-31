@@ -1,0 +1,29 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Build artifacts
+build/
+DerivedData/
+*.app
+*.app/
+*.dSYM
+*.dSYM/
+*.o
+*.metallib
+
+# Exported media
+*.mp4
+*.mov
+*.png
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
