@@ -1,0 +1,71 @@
+name: Build & Release macOS Apps
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "NoiseWall/**"
+      - "SwipeSnap/**"
+      - ".github/workflows/release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-latest
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build NoiseWall 4K
+        run: |
+          chmod +x NoiseWall/build.sh
+          ./NoiseWall/build.sh
+          ditto -c -k --keepParent NoiseWall/build/NoiseWall.app NoiseWall-macOS.zip
+
+      - name: Build SwipeSnap
+        run: |
+          chmod +x SwipeSnap/build.sh
+          ./SwipeSnap/build.sh
+          ditto -c -k --keepParent SwipeSnap/build/SwipeSnap.app SwipeSnap-macOS.zip
+
+      - name: Replace previous release with fresh build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Remove previous releases so only the latest build stays published
+          OLD_TAGS=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          for tag in $OLD_TAGS; do
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="latest"
+
+          # Make sure the tag points to the current commit
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push origin ":refs/tags/$TAG" || true
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push origin "$TAG"
+
+          gh release create "$TAG" \
+            NoiseWall-macOS.zip \
+            SwipeSnap-macOS.zip \
+            --title "Latest Build ($SHORT_SHA)" \
+            --notes "Automated macOS (Apple Silicon) build from commit \`$SHORT_SHA\`.
+
+          - **NoiseWall-macOS.zip** — NoiseWall 4K live wallpaper studio & 4K exporter
+          - **SwipeSnap-macOS.zip** — SwipeSnap two-finger window snapper
+
+          > Since these builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
+          > \`xattr -cr /Applications/NoiseWall.app\` or \`xattr -cr /Applications/SwipeSnap.app\`" \
+            --latest

@@ -7,6 +7,16 @@ A small collection of native, lightweight macOS utilities written in Swift, Swif
 | **[NoiseWall 4K](NoiseWall/)** | Real-time GPU procedural noise live wallpaper generator with seamless 4K PNG & MP4/HEVC loop export | SwiftUI, Metal, AVFoundation |
 | **[SwipeSnap](SwipeSnap/)** | Minimal menu-bar window snapper controlled by two-finger trackpad swipes with glassmorphic preview overlays | AppKit, Accessibility API |
 
+## Download
+
+Pre-built macOS (Apple Silicon) `.app` archives are automatically built and published to **[Releases](../../releases/latest)** on every push to `main` (old releases are cleaned up automatically so only the latest build stays available).
+
+> **First launch tip:** Because builds are ad-hoc signed, if macOS Gatekeeper warns before opening, run:
+> ```bash
+> xattr -cr /Applications/NoiseWall.app
+> xattr -cr /Applications/SwipeSnap.app
+> ```
+
 ## Requirements
 
 - **macOS 14.0 (Sonoma)** or later
