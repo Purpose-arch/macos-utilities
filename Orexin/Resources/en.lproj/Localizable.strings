@@ -1,0 +1,76 @@
+"app.name" = "Orexin";
+
+"status.inactive" = "Sleep allowed";
+"status.active_indefinitely" = "Staying awake";
+"status.active_remaining" = "Awake · %@";
+"status.subtitle.inactive" = "Press Start or use hotkey";
+"status.subtitle.closed_display" = "Closed-Display Mode active";
+"status.subtitle.system_only" = "Preventing system idle sleep";
+"status.subtitle.system_and_display" = "Preventing system & display sleep";
+
+"preset.indefinitely" = "Indefinitely";
+"preset.15m" = "15 minutes";
+"preset.30m" = "30 minutes";
+"preset.1h" = "1 hour";
+"preset.15m.short" = "15m";
+"preset.30m.short" = "30m";
+"preset.1h.short" = "1h";
+
+"action.start" = "Keep Awake";
+"action.stop" = "Allow Sleep";
+"action.settings" = "Settings";
+"action.quit" = "Quit";
+"action.restore" = "Restore";
+"action.restore_sleep" = "Restore Sleep";
+"action.install_helper" = "Install…";
+"action.install_helper_now" = "Install Helper";
+"action.install_short" = "Install";
+"action.later" = "Not Now";
+"action.remove_helper" = "Remove…";
+"action.open_login_items" = "Open Login Items…";
+
+"toggle.closed_display" = "Closed-Display Mode";
+"toggle.closed_display.ready" = "Works with lid closed";
+"toggle.closed_display.setup_needed" = "Install helper to enable";
+"toggle.keep_display_awake" = "Keep display awake";
+
+"settings.section.general" = "General";
+"settings.section.closed_display" = "Closed-Display Mode";
+"settings.section.safety" = "Safety";
+
+"settings.launch_at_login" = "Launch at login";
+"settings.login_approval_needed" = "Waiting for approval in System Settings";
+"settings.default_preset" = "Default duration";
+"settings.hotkey" = "Toggle shortcut";
+"settings.show_countdown" = "Show timer in menu bar";
+
+"settings.helper_status" = "pmset helper";
+"settings.helper_installed_desc" = "Installed in /private/etc/sudoers.d/orexin";
+"settings.helper_missing_desc" = "Required to prevent sleep when lid is closed";
+"settings.allow_display_sleep_closed" = "Allow display sleep when lid is closed";
+
+"settings.battery_floor" = "Battery cut-off";
+"settings.thermal_cutoff" = "Stop on critical heat";
+"settings.current_state" = "Current state";
+
+"battery.off" = "Off";
+"thermal.nominal" = "Nominal";
+"thermal.fair" = "Fair";
+"thermal.serious" = "Serious";
+"thermal.critical" = "Critical";
+
+"safety.low_battery_stopped" = "Stopped at %d%% battery (limit %d%%). Sleep restored.";
+"safety.thermal_stopped" = "Stopped due to critical thermal state. Sleep restored.";
+"safety.stale_disabled" = "System sleep is still disabled.";
+"safety.sleep_is_disabled" = "SleepDisabled is currently set to 1.";
+"safety.restored_ok" = "Normal sleep restored.";
+
+"helper.banner.title" = "Helper not installed";
+"helper.banner.subtitle" = "Needed for closed-lid mode";
+"helper.prompt.title" = "Install Closed-Display Helper?";
+"helper.prompt.body" = "To keep your MacBook awake with the lid closed, Orexin needs to install a minimal rule in /private/etc/sudoers.d/orexin allowing only \"pmset -a disablesleep 0/1\". You will only be asked for your password once.";
+"helper.installed_ok" = "Helper installed.";
+"helper.removed_ok" = "Helper removed.";
+"error.helper.cancelled" = "Authorization cancelled.";
+"error.helper.not_installed" = "Closed-Display helper is not installed. Click Install to enable it.";
+"error.helper.failed" = "Could not update pmset disablesleep setting.";

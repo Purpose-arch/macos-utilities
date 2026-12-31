@@ -1,0 +1,76 @@
+"app.name" = "Orexin";
+
+"status.inactive" = "Сон разрешён";
+"status.active_indefinitely" = "Не сплю";
+"status.active_remaining" = "Активно · %@";
+"status.subtitle.inactive" = "Нажми кнопку или используй хоткей";
+"status.subtitle.closed_display" = "Режим закрытой крышки активен";
+"status.subtitle.system_only" = "Блокируется только сон системы";
+"status.subtitle.system_and_display" = "Система и экран не засыпают";
+
+"preset.indefinitely" = "Бессрочно";
+"preset.15m" = "15 минут";
+"preset.30m" = "30 минут";
+"preset.1h" = "1 час";
+"preset.15m.short" = "15м";
+"preset.30m.short" = "30м";
+"preset.1h.short" = "1ч";
+
+"action.start" = "Не спать";
+"action.stop" = "Разрешить сон";
+"action.settings" = "Настройки";
+"action.quit" = "Выход";
+"action.restore" = "Сбросить";
+"action.restore_sleep" = "Вернуть сон";
+"action.install_helper" = "Установить…";
+"action.install_helper_now" = "Установить помощник";
+"action.install_short" = "Поставить";
+"action.later" = "Позже";
+"action.remove_helper" = "Удалить…";
+"action.open_login_items" = "Открыть объекты входа…";
+
+"toggle.closed_display" = "Закрытая крышка";
+"toggle.closed_display.ready" = "Не засыпает при закрытии крышки";
+"toggle.closed_display.setup_needed" = "Нужен помощник (в 1 клик)";
+"toggle.keep_display_awake" = "Не гасить экран";
+
+"settings.section.general" = "Основные";
+"settings.section.closed_display" = "Закрытая крышка";
+"settings.section.safety" = "Безопасность";
+
+"settings.launch_at_login" = "Запускать при входе";
+"settings.login_approval_needed" = "Требуется подтверждение в Системных настройках";
+"settings.default_preset" = "Длительность по умолчанию";
+"settings.hotkey" = "Хоткей вкл/выкл";
+"settings.show_countdown" = "Показывать таймер в меню-баре";
+
+"settings.helper_status" = "Помощник pmset";
+"settings.helper_installed_desc" = "Установлен в /private/etc/sudoers.d/orexin";
+"settings.helper_missing_desc" = "Нужен для работы с закрытой крышкой";
+"settings.allow_display_sleep_closed" = "Разрешать гасить экран при закрытой крышке";
+
+"settings.battery_floor" = "Отсечка по батарее";
+"settings.thermal_cutoff" = "Выключать при перегреве";
+"settings.current_state" = "Текущее состояние";
+
+"battery.off" = "Выкл";
+"thermal.nominal" = "Норма";
+"thermal.fair" = "Тепло";
+"thermal.serious" = "Горячо";
+"thermal.critical" = "Критично";
+
+"safety.low_battery_stopped" = "Остановлено на %d%% батареи (порог %d%%). Сон возвращён.";
+"safety.thermal_stopped" = "Остановлено из-за критической температуры. Сон возвращён.";
+"safety.stale_disabled" = "Системный сон всё ещё отключён.";
+"safety.sleep_is_disabled" = "Сейчас SleepDisabled равен 1.";
+"safety.restored_ok" = "Обычный режим сна возвращён.";
+
+"helper.banner.title" = "Помощник не установлен";
+"helper.banner.subtitle" = "Нужен для закрытой крышки";
+"helper.prompt.title" = "Установить помощник для закрытой крышки?";
+"helper.prompt.body" = "Чтобы MacBook не засыпал с закрытой крышкой, Orexin один раз добавит правило в /private/etc/sudoers.d/orexin, разрешающее только команды \"pmset -a disablesleep 0/1\". Пароль понадобится всего один раз.";
+"helper.installed_ok" = "Помощник установлен.";
+"helper.removed_ok" = "Помощник удалён.";
+"error.helper.cancelled" = "Авторизация отменена.";
+"error.helper.not_installed" = "Помощник для закрытой крышки не установлен. Нажми «Поставить».";
+"error.helper.failed" = "Не удалось изменить параметр pmset disablesleep.";

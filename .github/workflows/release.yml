@@ -5,9 +5,10 @@ on:
     branches:
       - main
     paths:
-      - "NoiseWall/**"
-      - "SwipeSnap/**"
-      - "ZeroClip/**"
+      - "Moire/**"
+      - "Lattice/**"
+      - "Engram/**"
+      - "Orexin/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -31,23 +32,29 @@ jobs:
           chmod +x Tests/run_tests.sh
           ./Tests/run_tests.sh
 
-      - name: Build NoiseWall 4K
+      - name: Build Moire 4K
         run: |
-          chmod +x NoiseWall/build.sh
-          ./NoiseWall/build.sh
-          ditto -c -k --keepParent NoiseWall/build/NoiseWall.app NoiseWall-macOS.zip
+          chmod +x Moire/build.sh
+          ./Moire/build.sh
+          ditto -c -k --keepParent Moire/build/Moire.app Moire-macOS.zip
 
-      - name: Build SwipeSnap
+      - name: Build Lattice
         run: |
-          chmod +x SwipeSnap/build.sh
-          ./SwipeSnap/build.sh
-          ditto -c -k --keepParent SwipeSnap/build/SwipeSnap.app SwipeSnap-macOS.zip
+          chmod +x Lattice/build.sh
+          ./Lattice/build.sh
+          ditto -c -k --keepParent Lattice/build/Lattice.app Lattice-macOS.zip
 
-      - name: Build ZeroClip
+      - name: Build Engram
         run: |
-          chmod +x ZeroClip/build.sh
-          ./ZeroClip/build.sh
-          ditto -c -k --keepParent ZeroClip/build/ZeroClip.app ZeroClip-macOS.zip
+          chmod +x Engram/build.sh
+          ./Engram/build.sh
+          ditto -c -k --keepParent Engram/build/Engram.app Engram-macOS.zip
+
+      - name: Build Orexin
+        run: |
+          chmod +x Orexin/build.sh
+          ./Orexin/build.sh
+          ditto -c -k --keepParent Orexin/build/Orexin.app Orexin-macOS.zip
 
       - name: Replace previous release with fresh build
         env:
@@ -70,16 +77,18 @@ jobs:
           git push origin "$TAG"
 
           gh release create "$TAG" \
-            NoiseWall-macOS.zip \
-            SwipeSnap-macOS.zip \
-            ZeroClip-macOS.zip \
+            Moire-macOS.zip \
+            Lattice-macOS.zip \
+            Engram-macOS.zip \
+            Orexin-macOS.zip \
             --title "Latest Build ($SHORT_SHA)" \
             --notes "Automated macOS (Apple Silicon) build from commit \`$SHORT_SHA\`.
 
-          - **NoiseWall-macOS.zip** — NoiseWall 4K live wallpaper studio & 4K exporter
-          - **SwipeSnap-macOS.zip** — SwipeSnap two-finger window snapper
-          - **ZeroClip-macOS.zip** — ZeroClip ultra-light unlimited clipboard manager
+          - **Moire-macOS.zip** — Moire 4K live wallpaper studio & 4K exporter
+          - **Lattice-macOS.zip** — Lattice two-finger window snapper
+          - **Engram-macOS.zip** — Engram ultra-light unlimited clipboard manager
+          - **Orexin-macOS.zip** — Orexin minimal Liquid Glass keep-awake utility
 
           > Since these builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
-          > \`xattr -cr /Applications/NoiseWall.app\`, \`xattr -cr /Applications/SwipeSnap.app\`, or \`xattr -cr /Applications/ZeroClip.app\`" \
+          > \`xattr -cr /Applications/Moire.app\`, \`xattr -cr /Applications/Lattice.app\`, \`xattr -cr /Applications/Engram.app\`, or \`xattr -cr /Applications/Orexin.app\`" \
             --latest

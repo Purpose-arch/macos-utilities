@@ -4,11 +4,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-echo "=== Running NoiseWall & SwipeSnap Tests ==="
+echo "=== Running Moire & Lattice Tests ==="
 BIN="/tmp/macos_utilities_tests"
 swiftc \
-    "$ROOT_DIR/SwipeSnap/Sources/SnapGeometry.swift" \
-    "$ROOT_DIR/NoiseWall/Sources/Uniforms.swift" \
+    "$ROOT_DIR/Lattice/Sources/SnapGeometry.swift" \
+    "$ROOT_DIR/Moire/Sources/Uniforms.swift" \
     "$SCRIPT_DIR/test_main.swift" \
     -o "$BIN" \
     -framework SwiftUI \
@@ -18,16 +18,16 @@ swiftc \
 "$BIN"
 rm -f "$BIN"
 
-echo "=== Running ZeroClip Tests & Benchmarks ==="
-ZBIN="/tmp/zeroclip_tests"
+echo "=== Running Engram Tests & Benchmarks ==="
+ZBIN="/tmp/engram_tests"
 swiftc -O \
-    "$ROOT_DIR/ZeroClip/Sources/Models.swift" \
-    "$ROOT_DIR/ZeroClip/Sources/PrivacyFilter.swift" \
-    "$ROOT_DIR/ZeroClip/Sources/MediaCodec.swift" \
-    "$ROOT_DIR/ZeroClip/Sources/CASStore.swift" \
-    "$ROOT_DIR/ZeroClip/Sources/StorageEngine.swift" \
-    "$ROOT_DIR/ZeroClip/Sources/SearchArena.swift" \
-    "$SCRIPT_DIR/test_zeroclip.swift" \
+    "$ROOT_DIR/Engram/Sources/Models.swift" \
+    "$ROOT_DIR/Engram/Sources/PrivacyFilter.swift" \
+    "$ROOT_DIR/Engram/Sources/MediaCodec.swift" \
+    "$ROOT_DIR/Engram/Sources/CASStore.swift" \
+    "$ROOT_DIR/Engram/Sources/StorageEngine.swift" \
+    "$ROOT_DIR/Engram/Sources/SearchArena.swift" \
+    "$SCRIPT_DIR/test_engram.swift" \
     -o "$ZBIN" \
     -lsqlite3 \
     -lcompression \
@@ -38,3 +38,16 @@ swiftc -O \
 
 "$ZBIN"
 rm -f "$ZBIN"
+
+echo "=== Running Orexin Tests ==="
+OBIN="/tmp/orexin_tests"
+swiftc -O \
+    "$ROOT_DIR/Orexin/Sources/Models.swift" \
+    "$ROOT_DIR/Orexin/Sources/ClosedDisplayManager.swift" \
+    "$SCRIPT_DIR/test_orexin.swift" \
+    -o "$OBIN" \
+    -framework Foundation \
+    -framework Carbon
+
+"$OBIN" "$ROOT_DIR"
+rm -f "$OBIN"

@@ -24,7 +24,7 @@ struct TestRunner {
     }
 
     static func main() {
-        // MARK: - SwipeSnap Geometry Tests
+        // MARK: - Lattice Geometry Tests
         check(SnapAction.actionFor(dx: 0, dy: 100) == .full, "Swipe up -> full")
         check(SnapAction.actionFor(dx: 0, dy: -100) == .minimize, "Swipe down -> minimize")
         check(SnapAction.actionFor(dx: 100, dy: 0) == .right, "Swipe right -> right")
@@ -49,7 +49,7 @@ struct TestRunner {
         let centered = SnapAction.center.targetRect(in: screen)
         check(abs(centered.midX - screen.midX) < 0.01 && abs(centered.midY - screen.midY) < 0.01, "center rect centered")
 
-        // MARK: - NoiseWall ShaderUniforms Layout Tests (must match MSL struct)
+        // MARK: - Moire ShaderUniforms Layout Tests (must match MSL struct)
         check(MemoryLayout<ShaderUniforms>.stride == 112, "ShaderUniforms stride == 112 (got \(MemoryLayout<ShaderUniforms>.stride))")
         check(MemoryLayout<ShaderUniforms>.stride % 16 == 0, "ShaderUniforms stride aligned to 16 bytes")
         check(MemoryLayout<ShaderUniforms>.offset(of: \.resolution) == 0, "resolution offset 0")
