@@ -3,20 +3,25 @@ import Metal
 import MetalKit
 import AVFoundation
 import CoreVideo
-import CoreImage
 import AppKit
+import os
 
 final class SharedMetalContext {
     static let shared = SharedMetalContext()
 
-    let device: MTLDevice
-    let commandQueue: MTLCommandQueue
-    let pipelineState: MTLRenderPipelineState
+    let device: MTLDevice?
+    let commandQueue: MTLCommandQueue?
+    let pipelines: [NoiseType: MTLRenderPipelineState]
+    let initError: String?
 
     private init() {
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue() else {
-            fatalError("Metal is not supported on this Mac.")
+            self.device = nil
+            self.commandQueue = nil
+            self.pipelines = [:]
+            self.initError = "Metal GPU is not supported on this Mac."
+            return
         }
         self.device = device
         self.commandQueue = queue
@@ -25,24 +30,42 @@ final class SharedMetalContext {
         do {
             library = try device.makeLibrary(source: ShaderSource.metal, options: nil)
         } catch {
-            fatalError("Failed to compile Metal shader library: \(error)")
+            self.pipelines = [:]
+            self.initError = "Failed to compile Metal shaders: \(error.localizedDescription)"
+            return
         }
 
-        guard let vertFunc = library.makeFunction(name: "vertexMain"),
-              let fragFunc = library.makeFunction(name: "fragmentMain") else {
-            fatalError("Failed to find shader functions.")
+        guard let vertFunc = library.makeFunction(name: "vertexMain") else {
+            self.pipelines = [:]
+            self.initError = "Missing vertexMain function in shader library."
+            return
         }
 
-        let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = vertFunc
-        desc.fragmentFunction = fragFunc
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
-
-        do {
-            self.pipelineState = try device.makeRenderPipelineState(descriptor: desc)
-        } catch {
-            fatalError("Failed to create render pipeline state: \(error)")
+        var map: [NoiseType: MTLRenderPipelineState] = [:]
+        for mode in NoiseType.allCases {
+            guard let fragFunc = library.makeFunction(name: mode.fragmentName) else {
+                self.pipelines = [:]
+                self.initError = "Missing fragment function \(mode.fragmentName)."
+                return
+            }
+            let desc = MTLRenderPipelineDescriptor()
+            desc.vertexFunction = vertFunc
+            desc.fragmentFunction = fragFunc
+            desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+            do {
+                map[mode] = try device.makeRenderPipelineState(descriptor: desc)
+            } catch {
+                self.pipelines = [:]
+                self.initError = "Pipeline error for \(mode.title): \(error.localizedDescription)"
+                return
+            }
         }
+        self.pipelines = map
+        self.initError = nil
+    }
+
+    func pipeline(for mode: NoiseType) -> MTLRenderPipelineState? {
+        pipelines[mode]
     }
 }
 
@@ -51,40 +74,47 @@ final class NoiseMTKRenderer: NSObject, MTKViewDelegate {
     let settings: WallSettings
     private var startTime: CFTimeInterval = CACurrentMediaTime()
     private var pausedPhase: Float = 0
+    private let updatesGlobalPhase: Bool
 
-    init(settings: WallSettings) {
+    init(settings: WallSettings, updatesGlobalPhase: Bool = false) {
         self.settings = settings
+        self.updatesGlobalPhase = updatesGlobalPhase
         super.init()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard let drawable = view.currentDrawable,
+        let snap = settings.readSnapshot()
+        guard let queue = context.commandQueue,
+              let pipeline = context.pipeline(for: snap.noiseType),
+              let drawable = view.currentDrawable,
               let passDesc = view.currentRenderPassDescriptor,
-              let commandBuffer = context.commandQueue.makeCommandBuffer(),
+              let commandBuffer = queue.makeCommandBuffer(),
               let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
             return
         }
 
-        let duration = max(settings.loopDuration, 2.0)
+        let duration = max(snap.loopDuration, 2.0)
         let phase: Float
-        if settings.isPaused {
+        if snap.isPaused {
             phase = pausedPhase
         } else {
-            let elapsed = (CACurrentMediaTime() - startTime) * max(settings.speed, 0.05)
+            let elapsed = (CACurrentMediaTime() - startTime) * max(snap.speed, 0.05)
             let progress = elapsed.truncatingRemainder(dividingBy: duration) / duration
             phase = Float(progress * 2.0 * .pi)
             pausedPhase = phase
+            if updatesGlobalPhase {
+                settings.updateRenderedPhase(phase)
+            }
         }
 
         let size = view.drawableSize
-        var uniforms = settings.makeUniforms(
-            resolution: SIMD2<Float>(Float(max(size.width, 1)), Float(max(size.height, 1))),
-            phase: phase
-        )
+        var uniforms = snap.uniforms
+        uniforms.resolution = SIMD2<Float>(Float(max(size.width, 1)), Float(max(size.height, 1)))
+        uniforms.phase = phase
 
-        encoder.setRenderPipelineState(context.pipelineState)
+        encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ShaderUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
@@ -94,14 +124,24 @@ final class NoiseMTKRenderer: NSObject, MTKViewDelegate {
     }
 }
 
-// MARK: - 4K PNG & Seamless Loop Video Exporter
+final class ExportCancelToken: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: false)
+    func cancel() { lock.withLock { $0 = true } }
+    var isCancelled: Bool { lock.withLock { $0 } }
+}
+
+// MARK: - 4K PNG, Static Wallpaper & Zero-Copy Seamless Loop MP4 Exporter
 final class WallpaperExporter {
     static let shared = WallpaperExporter()
     private let context = SharedMetalContext.shared
 
     private init() {}
 
-    func renderOffscreen(uniforms: ShaderUniforms, width: Int, height: Int) -> MTLTexture? {
+    func renderOffscreen(uniforms: ShaderUniforms, mode: NoiseType, width: Int, height: Int) -> MTLTexture? {
+        guard let device = context.device,
+              let queue = context.commandQueue,
+              let pipeline = context.pipeline(for: mode) else { return nil }
+
         let texDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm,
             width: width,
@@ -109,7 +149,7 @@ final class WallpaperExporter {
             mipmapped: false
         )
         texDesc.usage = [.renderTarget, .shaderRead]
-        guard let texture = context.device.makeTexture(descriptor: texDesc) else { return nil }
+        guard let texture = device.makeTexture(descriptor: texDesc) else { return nil }
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = texture
@@ -117,11 +157,11 @@ final class WallpaperExporter {
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
-        guard let cmd = context.commandQueue.makeCommandBuffer(),
+        guard let cmd = queue.makeCommandBuffer(),
               let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return nil }
 
         var u = uniforms
-        enc.setRenderPipelineState(context.pipelineState)
+        enc.setRenderPipelineState(pipeline)
         enc.setFragmentBytes(&u, length: MemoryLayout<ShaderUniforms>.stride, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
@@ -131,14 +171,8 @@ final class WallpaperExporter {
         return texture
     }
 
-    func exportPNG4K(settings: WallSettings, url: URL) throws {
-        let width = 3840
-        let height = 2160
-        let uniforms = settings.makeUniforms(
-            resolution: SIMD2<Float>(Float(width), Float(height)),
-            phase: 0.0
-        )
-        guard let texture = renderOffscreen(uniforms: uniforms, width: width, height: height) else {
+    private func buildPNGData(uniforms: ShaderUniforms, mode: NoiseType, width: Int, height: Int) throws -> Data {
+        guard let texture = renderOffscreen(uniforms: uniforms, mode: mode, width: width, height: height) else {
             throw NSError(domain: "NoiseWall", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create 4K texture."])
         }
 
@@ -153,7 +187,6 @@ final class WallpaperExporter {
             )
         }
 
-        // Convert BGRA to RGBA CGImage
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         guard let provider = CGDataProvider(data: rawData as CFData),
@@ -177,154 +210,198 @@ final class WallpaperExporter {
         guard let pngData = rep.representation(using: .png, properties: [:]) else {
             throw NSError(domain: "NoiseWall", code: 3, userInfo: [NSLocalizedDescriptionKey: "PNG encoding failed."])
         }
-        try pngData.write(to: url)
+        return pngData
     }
 
-    func exportVideo4K(
+    /// Exports the exact currently displayed frame (current/paused phase) off the main thread.
+    func exportPNG4KAsync(settings: WallSettings, url: URL) async throws {
+        let snap = settings.readSnapshot()
+        let phase = settings.currentPhase()
+        let width = 3840
+        let height = 2160
+        var uniforms = snap.uniforms
+        uniforms.resolution = SIMD2<Float>(Float(width), Float(height))
+        uniforms.phase = phase
+        let mode = snap.noiseType
+
+        try await Task.detached(priority: .userInitiated) {
+            let pngData = try self.buildPNGData(uniforms: uniforms, mode: mode, width: width, height: height)
+            try pngData.write(to: url)
+        }.value
+    }
+
+    func setAsStaticWallpaper4K(settings: WallSettings) async throws -> URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = appSupport.appendingPathComponent("NoiseWall", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("static_\(Int(settings.seed))_\(Int(Date().timeIntervalSince1970)).png")
+        try await exportPNG4KAsync(settings: settings, url: url)
+        await MainActor.run {
+            for screen in NSScreen.screens {
+                try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            }
+        }
+        return url
+    }
+
+    /// Zero-copy 4K MP4 export rendering directly into CVPixelBuffer via CVMetalTextureCache.
+    func exportVideo4KAsync(
         settings: WallSettings,
         outputURL: URL,
-        progressHandler: @escaping (Double) -> Void,
-        completion: @escaping (Result<URL, Error>) -> Void
-    ) {
+        cancelToken: ExportCancelToken,
+        progressHandler: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        guard let device = context.device,
+              let queue = context.commandQueue else {
+            throw NSError(domain: "NoiseWall", code: 10, userInfo: [NSLocalizedDescriptionKey: context.initError ?? "Metal unavailable."])
+        }
+
+        let snap = settings.readSnapshot()
+        let mode = snap.noiseType
+        guard let pipeline = context.pipeline(for: mode) else {
+            throw NSError(domain: "NoiseWall", code: 11, userInfo: [NSLocalizedDescriptionKey: "Missing pipeline state."])
+        }
+
         let width = 3840
         let height = 2160
         let fps = settings.exportFPS
-        let duration = max(settings.loopDuration, 2.0)
+        let duration = max(snap.loopDuration, 2.0)
         let totalFrames = Int(round(duration * Double(fps)))
         let useHEVC = settings.exportHEVC
 
-        // Snapshot settings on main thread
-        let snapshot = settings.makeUniforms(
-            resolution: SIMD2<Float>(Float(width), Float(height)),
-            phase: 0.0
-        )
+        var baseUniforms = snap.uniforms
+        baseUniforms.resolution = SIMD2<Float>(Float(width), Float(height))
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                if FileManager.default.fileExists(atPath: outputURL.path) {
-                    try FileManager.default.removeItem(at: outputURL)
-                }
+        return try await Task.detached(priority: .userInitiated) {
+            if FileManager.default.fileExists(atPath: outputURL.path) {
+                try FileManager.default.removeItem(at: outputURL)
+            }
 
-                let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
-                let codec: AVVideoCodecType = useHEVC ? .hevc : .h264
-                let videoSettings: [String: Any] = [
-                    AVVideoCodecKey: codec,
-                    AVVideoWidthKey: width,
-                    AVVideoHeightKey: height,
-                    AVVideoCompressionPropertiesKey: [
-                        AVVideoAverageBitRateKey: useHEVC ? 28_000_000 : 42_000_000,
-                        AVVideoExpectedSourceFrameRateKey: fps,
-                        AVVideoMaxKeyFrameIntervalKey: fps
-                    ]
+            let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+            let codec: AVVideoCodecType = useHEVC ? .hevc : .h264
+            let videoSettings: [String: Any] = [
+                AVVideoCodecKey: codec,
+                AVVideoWidthKey: width,
+                AVVideoHeightKey: height,
+                AVVideoCompressionPropertiesKey: [
+                    AVVideoAverageBitRateKey: useHEVC ? 28_000_000 : 42_000_000,
+                    AVVideoExpectedSourceFrameRateKey: fps,
+                    AVVideoMaxKeyFrameIntervalKey: fps
                 ]
+            ]
 
-                let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-                input.expectsMediaDataInRealTime = false
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+            input.expectsMediaDataInRealTime = false
 
-                let pixelAttrs: [String: Any] = [
-                    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                    kCVPixelBufferWidthKey as String: width,
-                    kCVPixelBufferHeightKey as String: height,
-                    kCVPixelBufferMetalCompatibilityKey as String: true
-                ]
-                let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-                    assetWriterInput: input,
-                    sourcePixelBufferAttributes: pixelAttrs
+            let pixelAttrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any]
+            ]
+            let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+                assetWriterInput: input,
+                sourcePixelBufferAttributes: pixelAttrs
+            )
+
+            guard writer.canAdd(input) else {
+                throw NSError(domain: "NoiseWall", code: 4, userInfo: [NSLocalizedDescriptionKey: "Unable to add video input stream."])
+            }
+            writer.add(input)
+            guard writer.startWriting() else {
+                throw writer.error ?? NSError(domain: "NoiseWall", code: 5, userInfo: [NSLocalizedDescriptionKey: "Failed to start video writer."])
+            }
+            writer.startSession(atSourceTime: .zero)
+
+            var textureCacheOpt: CVMetalTextureCache?
+            CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCacheOpt)
+            guard let textureCache = textureCacheOpt else {
+                throw NSError(domain: "NoiseWall", code: 6, userInfo: [NSLocalizedDescriptionKey: "Failed to create CVMetalTextureCache."])
+            }
+
+            for frame in 0..<totalFrames {
+                if cancelToken.isCancelled || Task.isCancelled {
+                    input.markAsFinished()
+                    writer.cancelWriting()
+                    try? FileManager.default.removeItem(at: outputURL)
+                    throw CancellationError()
+                }
+
+                while !input.isReadyForMoreMediaData {
+                    if cancelToken.isCancelled || Task.isCancelled {
+                        input.markAsFinished()
+                        writer.cancelWriting()
+                        try? FileManager.default.removeItem(at: outputURL)
+                        throw CancellationError()
+                    }
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                }
+
+                guard let pool = adaptor.pixelBufferPool else {
+                    throw NSError(domain: "NoiseWall", code: 7, userInfo: [NSLocalizedDescriptionKey: "Pixel buffer pool error."])
+                }
+                var pixelBufferOpt: CVPixelBuffer?
+                CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBufferOpt)
+                guard let pixelBuffer = pixelBufferOpt else { continue }
+
+                var cvTexOpt: CVMetalTexture?
+                let status = CVMetalTextureCacheCreateTextureFromImage(
+                    kCFAllocatorDefault,
+                    textureCache,
+                    pixelBuffer,
+                    nil,
+                    .bgra8Unorm,
+                    width,
+                    height,
+                    0,
+                    &cvTexOpt
                 )
-
-                guard writer.canAdd(input) else {
-                    throw NSError(domain: "NoiseWall", code: 4, userInfo: [NSLocalizedDescriptionKey: "Unable to add video input stream."])
-                }
-                writer.add(input)
-                guard writer.startWriting() else {
-                    throw writer.error ?? NSError(domain: "NoiseWall", code: 5, userInfo: [NSLocalizedDescriptionKey: "Failed to start video writer."])
-                }
-                writer.startSession(atSourceTime: .zero)
-
-                // Reusable offscreen texture
-                let texDesc = MTLTextureDescriptor.texture2DDescriptor(
-                    pixelFormat: .bgra8Unorm,
-                    width: width,
-                    height: height,
-                    mipmapped: false
-                )
-                texDesc.usage = [.renderTarget, .shaderRead]
-                guard let renderTex = self.context.device.makeTexture(descriptor: texDesc) else {
-                    throw NSError(domain: "NoiseWall", code: 6, userInfo: [NSLocalizedDescriptionKey: "Failed to create render texture."])
+                guard status == kCVReturnSuccess,
+                      let cvTex = cvTexOpt,
+                      let targetTex = CVMetalTextureGetTexture(cvTex) else {
+                    continue
                 }
 
-                for frame in 0..<totalFrames {
-                    while !input.isReadyForMoreMediaData {
-                        Thread.sleep(forTimeInterval: 0.005)
-                    }
+                var u = baseUniforms
+                u.phase = Float(Double(frame) / Double(totalFrames) * 2.0 * .pi)
 
-                    guard let pool = adaptor.pixelBufferPool else {
-                        throw NSError(domain: "NoiseWall", code: 7, userInfo: [NSLocalizedDescriptionKey: "Pixel buffer pool error."])
-                    }
-                    var pixelBufferOpt: CVPixelBuffer?
-                    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &pixelBufferOpt)
-                    guard let pixelBuffer = pixelBufferOpt else { continue }
+                let pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = targetTex
+                pass.colorAttachments[0].loadAction = .clear
+                pass.colorAttachments[0].storeAction = .store
+                pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
 
-                    var u = snapshot
-                    u.phase = Float(Double(frame) / Double(totalFrames) * 2.0 * .pi)
-
-                    let pass = MTLRenderPassDescriptor()
-                    pass.colorAttachments[0].texture = renderTex
-                    pass.colorAttachments[0].loadAction = .clear
-                    pass.colorAttachments[0].storeAction = .store
-                    pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-
-                    autoreleasepool {
-                        guard let cmd = self.context.commandQueue.makeCommandBuffer(),
-                              let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
-                        enc.setRenderPipelineState(self.context.pipelineState)
-                        enc.setFragmentBytes(&u, length: MemoryLayout<ShaderUniforms>.stride, index: 0)
-                        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-                        enc.endEncoding()
-                        cmd.commit()
-                        cmd.waitUntilCompleted()
-
-                        CVPixelBufferLockBaseAddress(pixelBuffer, [])
-                        if let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
-                            let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
-                            renderTex.getBytes(
-                                base,
-                                bytesPerRow: bytesPerRow,
-                                from: MTLRegionMake2D(0, 0, width, height),
-                                mipmapLevel: 0
-                            )
-                        }
-                        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
-                    }
-
-                    let pts = CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))
-                    adaptor.append(pixelBuffer, withPresentationTime: pts)
-
-                    let progress = Double(frame + 1) / Double(totalFrames)
-                    DispatchQueue.main.async {
-                        progressHandler(progress)
-                    }
+                autoreleasepool {
+                    guard let cmd = queue.makeCommandBuffer(),
+                          let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+                    enc.setRenderPipelineState(pipeline)
+                    enc.setFragmentBytes(&u, length: MemoryLayout<ShaderUniforms>.stride, index: 0)
+                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    enc.endEncoding()
+                    cmd.commit()
+                    cmd.waitUntilCompleted()
                 }
 
-                input.markAsFinished()
-                let sem = DispatchSemaphore(value: 0)
+                let pts = CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps))
+                adaptor.append(pixelBuffer, withPresentationTime: pts)
+
+                let progress = Double(frame + 1) / Double(totalFrames)
+                progressHandler(progress)
+            }
+
+            input.markAsFinished()
+            await withCheckedContinuation { continuation in
                 writer.finishWriting {
-                    sem.signal()
-                }
-                sem.wait()
-
-                if writer.status == .completed {
-                    DispatchQueue.main.async {
-                        completion(.success(outputURL))
-                    }
-                } else {
-                    throw writer.error ?? NSError(domain: "NoiseWall", code: 8, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize MP4 export."])
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    completion(.failure(error))
+                    continuation.resume()
                 }
             }
-        }
+
+            if writer.status == .completed {
+                return outputURL
+            } else {
+                throw writer.error ?? NSError(domain: "NoiseWall", code: 8, userInfo: [NSLocalizedDescriptionKey: "Failed to finalize MP4 export."])
+            }
+        }.value
     }
 }

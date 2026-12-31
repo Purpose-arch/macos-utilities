@@ -11,6 +11,9 @@ cp "$SCRIPT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
 if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then
     cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
+for lproj in "$SCRIPT_DIR"/Resources/*.lproj; do
+    [ -d "$lproj" ] && cp -R "$lproj" "$APP_DIR/Contents/Resources/"
+done
 
 swiftc -O \
     "$SCRIPT_DIR"/Sources/*.swift \
@@ -21,8 +24,8 @@ swiftc -O \
     -framework MetalKit \
     -framework AVFoundation \
     -framework CoreVideo \
-    -framework CoreImage \
-    -framework UniformTypeIdentifiers
+    -framework UniformTypeIdentifiers \
+    -framework ServiceManagement
 
 codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
 

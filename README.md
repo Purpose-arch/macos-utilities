@@ -4,12 +4,12 @@ A small collection of native, lightweight macOS utilities written in Swift, Swif
 
 | App | Description | Tech |
 | --- | --- | --- |
-| **[NoiseWall 4K](NoiseWall/)** | Real-time GPU procedural noise live wallpaper generator with seamless 4K PNG & MP4/HEVC loop export | SwiftUI, Metal, AVFoundation |
+| **[NoiseWall 4K](NoiseWall/)** | Real-time GPU procedural noise live wallpaper generator with seamless 4K PNG & zero-copy MP4/HEVC loop export | SwiftUI, Metal, AVFoundation |
 | **[SwipeSnap](SwipeSnap/)** | Minimal menu-bar window snapper controlled by two-finger trackpad swipes with glassmorphic preview overlays | AppKit, Accessibility API |
 
 ## Download
 
-Pre-built macOS (Apple Silicon) `.app` archives are automatically built and published to **[Releases](../../releases/latest)** on every push to `main` (old releases are cleaned up automatically so only the latest build stays available).
+Pre-built macOS (Apple Silicon) `.app` archives are automatically built and published to **[Releases](../../releases/latest)** on every push to `main`.
 
 > **First launch tip:** Because builds are ad-hoc signed, if macOS Gatekeeper warns before opening, run:
 > ```bash
@@ -36,14 +36,19 @@ Pre-built macOS (Apple Silicon) `.app` archives are automatically built and publ
 │   │   ├── NoiseWallApp.swift
 │   │   ├── ShaderSource.swift
 │   │   └── Uniforms.swift
+│   ├── Resources/ (en.lproj, ru.lproj, AppIcon.icns)
 │   ├── Info.plist
-│   ├── build.sh
-│   └── README.md
+│   └── build.sh
 ├── SwipeSnap/
-│   ├── main.swift
+│   ├── Sources/
+│   │   ├── SnapGeometry.swift
+│   │   └── main.swift
+│   ├── Resources/ (en.lproj, ru.lproj, AppIcon.icns)
 │   ├── Info.plist
-│   ├── build.sh
-│   └── README.md
+│   └── build.sh
+├── Tests/
+│   ├── run_tests.sh
+│   └── test_main.swift
 ├── LICENSE
 └── README.md
 ```
@@ -52,51 +57,37 @@ Pre-built macOS (Apple Silicon) `.app` archives are automatically built and publ
 
 Both apps compile directly with `swiftc` via their standalone `build.sh` scripts.
 
-### Build NoiseWall 4K
-
 ```bash
-cd NoiseWall
-chmod +x build.sh
-./build.sh
-open build/NoiseWall.app
+cd NoiseWall && chmod +x build.sh && ./build.sh && open build/NoiseWall.app
+cd SwipeSnap && chmod +x build.sh && ./build.sh && open build/SwipeSnap.app
 ```
 
-### Build SwipeSnap
+Run the unit tests (geometry, `ShaderUniforms` MSL stride/alignment, and preset JSON round-trip):
 
 ```bash
-cd SwipeSnap
-chmod +x build.sh
-./build.sh
-open build/SwipeSnap.app
+chmod +x Tests/run_tests.sh
+./Tests/run_tests.sh
 ```
-
-> SwipeSnap requires **Accessibility** permission to resize and move other windows. On first launch, macOS will prompt you or you can open **System Settings → Privacy & Security → Accessibility** and enable SwipeSnap.
-
-To install either app permanently, move the built `.app` bundle from `build/` into `/Applications` (or `~/Applications`).
 
 ## NoiseWall 4K Highlights
 
-- **6 real-time Metal procedural algorithms**: Topographic, Liquid Silk, Gyroid Flow, Voronoi Cells, Tectonic Ridge, and Fluid Turbulence
-- **7 built-in color palettes** plus custom background, line, and accent color pickers
-- **Live desktop wallpaper mode** rendered behind desktop icons across multiple displays
-- **Mathematically seamless loop export** in 4K (3840×2160) as **PNG**, **H.264 MP4**, or **HEVC MP4** (5s / 10s / 15s / 30s at 30 or 60 FPS)
-- **Menu bar quick controls** to open the studio window, toggle live wallpaper, randomize seed, or quit
-
-See [NoiseWall/README.md](NoiseWall/README.md) for full details.
+- **6 dedicated Metal fragment shaders**: Topographic, Liquid Silk, Gyroid Flow, Voronoi Cells, Tectonic Ridge, and Fluid Turbulence (with aspect-ratio-corrected vignette)
+- **Thread-safe render pipeline**: cached `ShaderUniforms` snapshots (no per-frame `NSColor` conversion on the GPU render thread)
+- **Smart desktop battery saving**: configurable desktop FPS (15 / 24 / 30 / 60) and resolution scale (0.5× / 0.75× / 1.0×), automatic pause on screen sleep, Low Power Mode, and fullscreen apps
+- **Persistence & user presets**: auto-saved state in `UserDefaults`, save/apply/delete custom presets, and a menu bar presets submenu
+- **Fast 4K export (3840×2160)**:
+  - Async **PNG 4K** snapshot of the exact current/paused frame
+  - **Zero-copy MP4 / HEVC** loop export via `CVMetalTextureCache` with cancel support
+  - One-click **Set Current Frame as Static Wallpaper**
+- **Menu bar quick controls**, Launch at Login (`SMAppService`), and EN/RU localization
 
 ## SwipeSnap Highlights
 
-- **Two-finger scroll gesture on any window title bar** (or anywhere on a window while holding `⌥ Option`)
-- **8 snap directions** via swipe angle: Left, Right, Top-Left, Top-Right, Bottom-Left, Bottom-Right, Full Screen (Up), and Minimize (Down)
-- **Native glassmorphic HUD preview** with subtle haptic feedback as you switch zones
-- **Smooth cubic ease-out animation** running at 60 FPS on a dedicated background queue
-- **Tiny footprint**: single Swift file, zero background UI windows, menu-bar only (`LSUIElement`)
-
-See [SwipeSnap/README.md](SwipeSnap/README.md) for full details.
-
-## Credits
-
-Created by **Purpose-arch** with AI assistance.
+- **Two-finger scroll gesture on any window title bar** (or anywhere on a window while holding your chosen modifier: `⌥ Option`, `⌃ Control`, or `⌥+⇧`)
+- **8-direction swipe snapping** plus **Quick Snap** menu zones for Thirds (1/3, 2/3), Center, and Next/Previous Display
+- **Safe & non-blocking Accessibility**: zero force-unwraps, `AXUIElementSetMessagingTimeout`, and lock-protected animation state
+- **Gesture cancellation & Undo**: drag back into the dead-zone or press `Esc` to cancel; undo the last snap from the menu bar or with `⌃⌥Z`
+- **Preferences & app exclusions**: configurable title bar height, swipe threshold, animation toggle, excluded bundle IDs, Launch at Login (`SMAppService`), and EN/RU localization
 
 ## License
 

@@ -11,12 +11,16 @@ cp "$SCRIPT_DIR/Info.plist" "$APP_DIR/Contents/Info.plist"
 if [ -f "$SCRIPT_DIR/Resources/AppIcon.icns" ]; then
     cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
+for lproj in "$SCRIPT_DIR"/Resources/*.lproj; do
+    [ -d "$lproj" ] && cp -R "$lproj" "$APP_DIR/Contents/Resources/"
+done
 
 swiftc -O \
-    "$SCRIPT_DIR/main.swift" \
+    "$SCRIPT_DIR"/Sources/*.swift \
     -o "$APP_DIR/Contents/MacOS/SwipeSnap" \
     -framework Cocoa \
-    -framework ApplicationServices
+    -framework ApplicationServices \
+    -framework ServiceManagement
 
 codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
 

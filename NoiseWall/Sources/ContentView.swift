@@ -2,11 +2,16 @@ import SwiftUI
 import MetalKit
 import UniformTypeIdentifiers
 
+private func L(_ key: String, _ fallback: String) -> String {
+    let val = NSLocalizedString(key, bundle: .main, value: fallback, comment: "")
+    return val.isEmpty ? fallback : val
+}
+
 struct MetalPreviewView: NSViewRepresentable {
     @ObservedObject var settings: WallSettings
 
     func makeCoordinator() -> NoiseMTKRenderer {
-        NoiseMTKRenderer(settings: settings)
+        NoiseMTKRenderer(settings: settings, updatesGlobalPhase: true)
     }
 
     func makeNSView(context: Context) -> MTKView {
@@ -19,9 +24,7 @@ struct MetalPreviewView: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ nsView: MTKView, context: Context) {
-        // Uniforms update live every frame from settings
-    }
+    func updateNSView(_ nsView: MTKView, context: Context) {}
 }
 
 struct ContentView: View {
@@ -29,17 +32,39 @@ struct ContentView: View {
 
     @State private var isExporting = false
     @State private var exportProgress: Double = 0.0
+    @State private var cancelToken: ExportCancelToken?
     @State private var statusMessage: String?
     @State private var isErrorStatus = false
+    @State private var newPresetName = ""
+    @State private var showSavePreset = false
 
     var body: some View {
+        if let metalError = SharedMetalContext.shared.initError {
+            VStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 36))
+                    .foregroundColor(.orange)
+                Text("Metal Renderer Unavailable")
+                    .font(.headline)
+                Text(metalError)
+                    .font(.system(size: 12.5))
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+            .frame(minWidth: 520, minHeight: 340)
+        } else {
+            studioBody
+        }
+    }
+
+    private var studioBody: some View {
         HSplitView {
             // Left: Live 60 FPS Preview
             ZStack(alignment: .bottomLeading) {
                 MetalPreviewView(settings: settings)
                     .frame(minWidth: 560, minHeight: 380)
 
-                // Floating HUD badge
                 HStack(spacing: 10) {
                     Button {
                         settings.isPaused.toggle()
@@ -76,53 +101,88 @@ struct ContentView: View {
             // Right: Controls Sidebar
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    // Header
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("NoiseWall 4K")
                                 .font(.system(size: 18, weight: .bold))
-                            Text("Live Wallpaper Studio (Metal GPU)")
+                            Text(L("app.subtitle", "Live Wallpaper Studio (Metal GPU)"))
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                         }
                         Spacer()
-                        Button("Reset") {
+                        Button(L("btn.reset", "Reset")) {
                             settings.resetDefaults()
                         }
                         .font(.system(size: 11))
                         .buttonStyle(.bordered)
                     }
 
-                    // Desktop Live Wallpaper Toggle
-                    Button {
-                        DesktopWallpaperManager.shared.toggle()
-                    } label: {
-                        HStack {
-                            Image(systemName: settings.isDesktopActive ? "desktopcomputer.trianglebadge.exclamationmark" : "desktopcomputer")
-                            Text(settings.isDesktopActive ? "Disable Live Wallpaper" : "Set as Live Wallpaper")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Spacer()
-                            Circle()
-                                .fill(settings.isDesktopActive ? Color.green : Color.gray.opacity(0.4))
-                                .frame(width: 8, height: 8)
+                    // Desktop Live Wallpaper Toggle + Performance Controls
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            DesktopWallpaperManager.shared.toggle()
+                        } label: {
+                            HStack {
+                                Image(systemName: settings.isDesktopActive ? "desktopcomputer.trianglebadge.exclamationmark" : "desktopcomputer")
+                                Text(settings.isDesktopActive
+                                     ? L("btn.disable_live", "Disable Live Wallpaper")
+                                     : L("btn.enable_live", "Set as Live Wallpaper"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Spacer()
+                                Circle()
+                                    .fill(settings.isDesktopActive ? Color.green : Color.gray.opacity(0.4))
+                                    .frame(width: 8, height: 8)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                settings.isDesktopActive ? Color.green.opacity(0.18) : Color.accentColor.opacity(0.22),
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(settings.isDesktopActive ? Color.green.opacity(0.5) : Color.accentColor.opacity(0.45), lineWidth: 1)
+                            )
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            settings.isDesktopActive ? Color.green.opacity(0.18) : Color.accentColor.opacity(0.22),
-                            in: RoundedRectangle(cornerRadius: 10)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .stroke(settings.isDesktopActive ? Color.green.opacity(0.5) : Color.accentColor.opacity(0.45), lineWidth: 1)
-                        )
+                        .buttonStyle(.plain)
+
+                        HStack(spacing: 8) {
+                            Text("Desktop FPS:")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                            Picker("", selection: $settings.desktopFPS) {
+                                Text("15").tag(15)
+                                Text("24").tag(24)
+                                Text("30").tag(30)
+                                Text("60").tag(60)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("Scale:")
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                            Picker("", selection: $settings.desktopResolutionScale) {
+                                Text("0.5×").tag(0.5)
+                                Text("0.75×").tag(0.75)
+                                Text("1.0×").tag(1.0)
+                            }
+                            .pickerStyle(.segmented)
+                        }
+
+                        HStack(spacing: 12) {
+                            Toggle(L("toggle.battery", "Pause on Low Power"), isOn: $settings.pauseOnBattery)
+                                .font(.system(size: 10.5))
+                            Toggle(L("toggle.fullscreen", "Pause in Fullscreen"), isOn: $settings.pauseOnFullscreen)
+                                .font(.system(size: 10.5))
+                        }
                     }
-                    .buttonStyle(.plain)
 
                     // Noise Type Grid
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("NOISE TYPE")
+                        Text(L("section.noise_type", "NOISE TYPE"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(.secondary)
 
@@ -162,7 +222,7 @@ struct ContentView: View {
 
                     // Color Palettes
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("PALETTE")
+                        Text(L("section.palette", "PALETTE"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(.secondary)
 
@@ -198,9 +258,67 @@ struct ContentView: View {
                         .font(.system(size: 11))
                     }
 
+                    // User Presets
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(L("section.presets", "USER PRESETS"))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Button(L("btn.save_preset", "Save Current")) {
+                                showSavePreset.toggle()
+                            }
+                            .font(.system(size: 10.5))
+                            .buttonStyle(.bordered)
+                        }
+
+                        if showSavePreset {
+                            HStack(spacing: 6) {
+                                TextField(L("placeholder.preset_name", "Preset name"), text: $newPresetName)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 11.5))
+                                Button(L("btn.save", "Save")) {
+                                    settings.savePreset(name: newPresetName)
+                                    newPresetName = ""
+                                    showSavePreset = false
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        if !settings.userPresets.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(settings.userPresets) { preset in
+                                        HStack(spacing: 4) {
+                                            Button(preset.name) {
+                                                settings.applyState(preset.state)
+                                            }
+                                            .buttonStyle(.plain)
+                                            .font(.system(size: 11, weight: .medium))
+
+                                            Button {
+                                                settings.deletePreset(id: preset.id)
+                                            } label: {
+                                                Image(systemName: "xmark")
+                                                    .font(.system(size: 9))
+                                                    .foregroundColor(.secondary)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Color.primary.opacity(0.08), in: Capsule())
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Parameters
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("PARAMETERS")
+                        Text(L("section.params", "PARAMETERS"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(.secondary)
 
@@ -232,7 +350,7 @@ struct ContentView: View {
 
                     // 4K Export Section
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("4K EXPORT (3840×2160)")
+                        Text(L("section.export", "4K EXPORT (3840×2160)"))
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(.secondary)
 
@@ -280,9 +398,26 @@ struct ContentView: View {
                             .disabled(isExporting)
                         }
 
+                        Button {
+                            applyStaticWallpaper()
+                        } label: {
+                            Label(L("btn.static_wallpaper", "Set Current Frame as Static Wallpaper"), systemImage: "sparkles.rectangle.stack")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isExporting)
+
                         if isExporting {
                             VStack(alignment: .leading, spacing: 4) {
-                                ProgressView(value: exportProgress)
+                                HStack {
+                                    ProgressView(value: exportProgress)
+                                    Button(L("btn.cancel", "Cancel")) {
+                                        cancelToken?.cancel()
+                                    }
+                                    .font(.system(size: 10.5))
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
                                 Text("Seamless loop: \(Int(exportProgress * 100))%")
                                     .font(.system(size: 10.5))
                                     .foregroundColor(.secondary)
@@ -299,25 +434,45 @@ struct ContentView: View {
                 }
                 .padding(16)
             }
-            .frame(minWidth: 320, idealWidth: 340, maxWidth: 380)
+            .frame(minWidth: 330, idealWidth: 350, maxWidth: 400)
             .background(Color(NSColor.windowBackgroundColor))
         }
-        .frame(minWidth: 920, minHeight: 620)
+        .frame(minWidth: 940, minHeight: 640)
     }
 
     private func savePNG4K() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "NoiseWall_\(settings.noiseType.rawValue)_4K.png"
-        if panel.runModal() == .OK, let url = panel.url {
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        isExporting = true
+        statusMessage = nil
+        Task {
             do {
-                try WallpaperExporter.shared.exportPNG4K(settings: settings, url: url)
+                try await WallpaperExporter.shared.exportPNG4KAsync(settings: settings, url: url)
                 isErrorStatus = false
                 statusMessage = "Saved: \(url.lastPathComponent)"
             } catch {
                 isErrorStatus = true
                 statusMessage = "Error: \(error.localizedDescription)"
             }
+            isExporting = false
+        }
+    }
+
+    private func applyStaticWallpaper() {
+        isExporting = true
+        statusMessage = nil
+        Task {
+            do {
+                let url = try await WallpaperExporter.shared.setAsStaticWallpaper4K(settings: settings)
+                isErrorStatus = false
+                statusMessage = "Wallpaper set: \(url.lastPathComponent)"
+            } catch {
+                isErrorStatus = true
+                statusMessage = "Error: \(error.localizedDescription)"
+            }
+            isExporting = false
         }
     }
 
@@ -325,29 +480,37 @@ struct ContentView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.mpeg4Movie]
         panel.nameFieldStringValue = "NoiseWall_\(settings.noiseType.rawValue)_\(Int(settings.loopDuration))s_4K.mp4"
-        if panel.runModal() == .OK, let url = panel.url {
-            isExporting = true
-            exportProgress = 0.0
-            statusMessage = nil
-            WallpaperExporter.shared.exportVideo4K(
-                settings: settings,
-                outputURL: url,
-                progressHandler: { p in
-                    exportProgress = p
-                },
-                completion: { result in
-                    isExporting = false
-                    switch result {
-                    case .success(let savedURL):
-                        isErrorStatus = false
-                        statusMessage = "Done! \(savedURL.lastPathComponent)"
-                        NSWorkspace.shared.activateFileViewerSelecting([savedURL])
-                    case .failure(let error):
-                        isErrorStatus = true
-                        statusMessage = "Error: \(error.localizedDescription)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let token = ExportCancelToken()
+        cancelToken = token
+        isExporting = true
+        exportProgress = 0.0
+        statusMessage = nil
+
+        Task {
+            do {
+                let savedURL = try await WallpaperExporter.shared.exportVideo4KAsync(
+                    settings: settings,
+                    outputURL: url,
+                    cancelToken: token,
+                    progressHandler: { p in
+                        Task { @MainActor in
+                            exportProgress = p
+                        }
                     }
-                }
-            )
+                )
+                isErrorStatus = false
+                statusMessage = "Done! \(savedURL.lastPathComponent)"
+                NSWorkspace.shared.activateFileViewerSelecting([savedURL])
+            } catch is CancellationError {
+                isErrorStatus = false
+                statusMessage = "Export canceled."
+            } catch {
+                isErrorStatus = true
+                statusMessage = "Error: \(error.localizedDescription)"
+            }
+            cancelToken = nil
+            isExporting = false
         }
     }
 }
