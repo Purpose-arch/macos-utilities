@@ -7,6 +7,7 @@ on:
     paths:
       - "NoiseWall/**"
       - "SwipeSnap/**"
+      - "ZeroClip/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -25,6 +26,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Run unit tests
+        run: |
+          chmod +x Tests/run_tests.sh
+          ./Tests/run_tests.sh
+
       - name: Build NoiseWall 4K
         run: |
           chmod +x NoiseWall/build.sh
@@ -36,6 +42,12 @@ jobs:
           chmod +x SwipeSnap/build.sh
           ./SwipeSnap/build.sh
           ditto -c -k --keepParent SwipeSnap/build/SwipeSnap.app SwipeSnap-macOS.zip
+
+      - name: Build ZeroClip
+        run: |
+          chmod +x ZeroClip/build.sh
+          ./ZeroClip/build.sh
+          ditto -c -k --keepParent ZeroClip/build/ZeroClip.app ZeroClip-macOS.zip
 
       - name: Replace previous release with fresh build
         env:
@@ -60,12 +72,14 @@ jobs:
           gh release create "$TAG" \
             NoiseWall-macOS.zip \
             SwipeSnap-macOS.zip \
+            ZeroClip-macOS.zip \
             --title "Latest Build ($SHORT_SHA)" \
             --notes "Automated macOS (Apple Silicon) build from commit \`$SHORT_SHA\`.
 
           - **NoiseWall-macOS.zip** — NoiseWall 4K live wallpaper studio & 4K exporter
           - **SwipeSnap-macOS.zip** — SwipeSnap two-finger window snapper
+          - **ZeroClip-macOS.zip** — ZeroClip ultra-light unlimited clipboard manager
 
           > Since these builds are ad-hoc signed, if macOS Gatekeeper blocks the first launch, run:
-          > \`xattr -cr /Applications/NoiseWall.app\` or \`xattr -cr /Applications/SwipeSnap.app\`" \
+          > \`xattr -cr /Applications/NoiseWall.app\`, \`xattr -cr /Applications/SwipeSnap.app\`, or \`xattr -cr /Applications/ZeroClip.app\`" \
             --latest
