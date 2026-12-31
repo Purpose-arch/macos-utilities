@@ -168,9 +168,33 @@ final class GestureController: NSObject {
         tryAttachTap()
     }
 
+    private static func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { _ in
+            NSColor.labelColor.setStroke()
+            let left = NSBezierPath()
+            left.move(to: NSPoint(x: 5.5, y: 3.5))
+            left.line(to: NSPoint(x: 8.5, y: 14.5))
+            left.lineWidth = 2.4
+            left.lineCapStyle = .round
+            left.stroke()
+
+            let right = NSBezierPath()
+            right.move(to: NSPoint(x: 9.8, y: 3.5))
+            right.line(to: NSPoint(x: 12.8, y: 14.5))
+            right.lineWidth = 2.4
+            right.lineCapStyle = .round
+            right.stroke()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "SwipeSnap"
+        return image
+    }
+
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "rectangle.split.2x2", accessibilityDescription: "SwipeSnap")
+        statusItem.button?.image = Self.makeMenuBarIcon()
         let menu = NSMenu()
         menu.autoenablesItems = false
 
