@@ -2,19 +2,28 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Responsive, low-CPU NSPasteboard monitor.
-/// Polls only the integer `changeCount` (zero deserialization on idle ticks)
-/// and inspects privacy markers BEFORE reading any payload bytes.
+/// Runs on the main RunLoop (`.common` mode) so AppKit pasteboard/workspace APIs
+/// stay strictly main-thread-safe and never stall while menus are open.
+/// Polls only the integer `changeCount` on idle ticks and inspects privacy markers
+/// BEFORE reading any payload bytes.
 final class ClipboardMonitor {
+    private enum CaptureOutcome {
+        case captured(CapturedPayload)
+        case ignored
+        case empty
+    }
+
     private let pasteboard = NSPasteboard.general
-    private let queue = DispatchQueue(label: "com.local.engram.monitor", qos: .userInitiated)
-    private var timer: DispatchSourceTimer?
+    private var timer: Timer?
     private var lastChangeCount: Int
     private var currentInterval: TimeInterval = 0.2
     private var idleTicks = 0
+    private var pendingRetryCount = 0
 
     // Responsive intervals so rapid consecutive copies are never missed.
-    private let activeInterval: TimeInterval = 0.18
+    private let activeInterval: TimeInterval = 0.2
     private let idleInterval: TimeInterval = 0.45
+    private let maxEmptyRetries = 4
 
     var excludedBundlesProvider: () -> Set<String> = { [] }
     var onCapture: ((CapturedPayload) -> Void)?
@@ -27,67 +36,94 @@ final class ClipboardMonitor {
         stop()
         currentInterval = activeInterval
         idleTicks = 0
-        scheduleNextTick()
+        pendingRetryCount = 0
+        scheduleTimer(interval: activeInterval)
     }
 
     func stop() {
-        timer?.cancel()
+        timer?.invalidate()
         timer = nil
     }
 
-    private func scheduleNextTick() {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        let leewayMs = 40
-        timer.schedule(
-            deadline: .now() + currentInterval,
-            repeating: .never,
-            leeway: .milliseconds(leewayMs)
-        )
-        timer.setEventHandler { [weak self] in
+    private func scheduleTimer(interval: TimeInterval) {
+        timer?.invalidate()
+        currentInterval = interval
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.tick()
         }
-        self.timer = timer
-        timer.resume()
+        newTimer.tolerance = min(0.04, interval * 0.2)
+        RunLoop.main.add(newTimer, forMode: .common)
+        self.timer = newTimer
     }
 
     private func tick() {
         let currentCount = pasteboard.changeCount
-        if currentCount == lastChangeCount {
+        if currentCount == lastChangeCount && pendingRetryCount == 0 {
             idleTicks += 1
-            if idleTicks > 40 {
-                currentInterval = idleInterval
+            if idleTicks > 40 && currentInterval != idleInterval {
+                scheduleTimer(interval: idleInterval)
             }
-            scheduleNextTick()
             return
         }
 
-        lastChangeCount = currentCount
         idleTicks = 0
-        currentInterval = activeInterval
-
-        if let payload = captureCurrentPasteboard() {
-            onCapture?(payload)
+        if currentInterval != activeInterval {
+            scheduleTimer(interval: activeInterval)
         }
-        scheduleNextTick()
+
+        switch captureCurrentPasteboard() {
+        case .captured(let payload):
+            lastChangeCount = currentCount
+            pendingRetryCount = 0
+            onCapture?(payload)
+        case .ignored:
+            lastChangeCount = currentCount
+            pendingRetryCount = 0
+        case .empty:
+            // Some apps call clearContents() or expose lazy pasteboard data asynchronously
+            // right after bumping changeCount. Retry briefly before giving up.
+            if pendingRetryCount < maxEmptyRetries {
+                pendingRetryCount += 1
+            } else {
+                lastChangeCount = currentCount
+                pendingRetryCount = 0
+            }
+        }
     }
 
     /// Call after Engram itself writes to NSPasteboard so the monitor never re-captures self-writes.
     func syncChangeCount() {
-        queue.async { [weak self] in
+        let update = { [weak self] in
             guard let self else { return }
             self.lastChangeCount = self.pasteboard.changeCount
+            self.pendingRetryCount = 0
+        }
+        if Thread.isMainThread {
+            update()
+        } else {
+            DispatchQueue.main.async(execute: update)
         }
     }
 
-    private func captureCurrentPasteboard() -> CapturedPayload? {
+    private func captureCurrentPasteboard() -> CaptureOutcome {
         let pbItems = pasteboard.pasteboardItems ?? []
         let firstItem = pbItems.first
 
-        let rawTypes = firstItem?.types.map { $0.rawValue }
-            ?? (pasteboard.types?.map { $0.rawValue } ?? [])
-        let sourceBundle = firstItem?.string(forType: NSPasteboard.PasteboardType("org.nspasteboard.source"))
-            ?? pasteboard.string(forType: NSPasteboard.PasteboardType("org.nspasteboard.source"))
-            ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        // Guard against an empty firstItem.types array preventing fallback to pasteboard.types.
+        let firstItemTypes = firstItem?.types.map { $0.rawValue } ?? []
+        let rawTypes = firstItemTypes.isEmpty
+            ? (pasteboard.types?.map { $0.rawValue } ?? [])
+            : firstItemTypes
+
+        if rawTypes.isEmpty {
+            return .empty
+        }
+
+        let sourceType = NSPasteboard.PasteboardType("org.nspasteboard.source")
+        let itemSource = firstItem?.string(forType: sourceType)
+        let pbSource = pasteboard.string(forType: sourceType)
+        let rawSource = [itemSource, pbSource].compactMap { $0 }.first { !$0.isEmpty }
+        let sourceBundle = rawSource ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
 
         // Zero-byte privacy check BEFORE reading any payload bytes.
         if PrivacyFilter.shouldIgnore(
@@ -95,7 +131,7 @@ final class ClipboardMonitor {
             sourceBundle: sourceBundle,
             userExcludedBundles: excludedBundlesProvider()
         ) {
-            return nil
+            return .ignored
         }
 
         var representations: [CapturedRepresentation] = []
@@ -128,7 +164,7 @@ final class ClipboardMonitor {
             ))
         }
 
-        guard !representations.isEmpty else { return nil }
+        guard !representations.isEmpty else { return .empty }
 
         if let text = firstItem?.string(forType: .string) ?? pasteboard.string(forType: .string) {
             let clean = MediaCodec.makePreviewText(from: text)
@@ -163,13 +199,13 @@ final class ClipboardMonitor {
 
         let thumb = imageDataForThumb.flatMap { MediaCodec.makeThumbnail(from: $0, maxPixelSize: 128) }
 
-        return CapturedPayload(
+        return .captured(CapturedPayload(
             kind: primaryKind,
             previewText: previewText,
             sourceBundle: sourceBundle,
             representations: representations,
             thumbnailData: thumb
-        )
+        ))
     }
 
     private func prioritizeTypes(_ types: [String]) -> [String] {

@@ -97,16 +97,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let win = studioWindow, win.isMiniaturized == false {
+        if let win = studioWindow, win.isVisible && !win.isMiniaturized {
             win.makeKeyAndOrderFront(nil)
             return
         }
-        if let win = studioWindow {
+        if let win = studioWindow, win.isMiniaturized {
             win.deminiaturize(nil)
             win.makeKeyAndOrderFront(nil)
             return
         }
-        if let existing = NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue == "studio" }) {
+        if let existing = NSApp.windows.first(where: { $0.canBecomeMain && $0.identifier?.rawValue == "studio" && $0.isVisible }) {
             existing.makeKeyAndOrderFront(nil)
             studioWindow = existing
             return
@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openWindowAction?()
     }
 
+    @MainActor
     @objc private func toggleDesktop() {
         DesktopWallpaperManager.shared.toggle()
     }
@@ -127,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem?.state = settings.launchAtLogin ? .on : .off
     }
 
+    @MainActor
     @objc private func quitApp() {
         DesktopWallpaperManager.shared.disable()
         NSApp.terminate(nil)

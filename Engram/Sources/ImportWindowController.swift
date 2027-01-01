@@ -407,16 +407,18 @@ final class ImportWindowController: NSWindowController {
     private func startImport(source: DetectedImportSource) {
         beginImportUI(name: source.displayName)
         let preferHEIC = preferHEICProvider()
+        let storage = self.storage
+        let displayName = source.displayName
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
             do {
                 let result = try HistoryImporter.importSource(
                     source,
-                    into: self.storage,
+                    into: storage,
                     preferHEIC: preferHEIC,
                     isCancelled: { [weak self] in self?.cancelRequested ?? true },
                     onProgress: { [weak self] current, total in
-                        self?.updateProgress(name: source.displayName, current: current, total: total)
+                        self?.updateProgress(name: displayName, current: current, total: total)
                     }
                 )
                 self.finishImport(result: result)

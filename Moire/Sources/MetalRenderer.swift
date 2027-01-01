@@ -231,7 +231,9 @@ final class WallpaperExporter {
     }
 
     func setAsStaticWallpaper4K(settings: WallSettings) async throws -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            throw NSError(domain: "Moire", code: 9, userInfo: [NSLocalizedDescriptionKey: "Application Support directory is unavailable."])
+        }
         let dir = appSupport.appendingPathComponent("Moire", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("static_\(Int(settings.seed))_\(Int(Date().timeIntervalSince1970)).png")

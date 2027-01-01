@@ -2,6 +2,7 @@ import AppKit
 import MetalKit
 import SwiftUI
 
+@MainActor
 final class DesktopWallpaperManager {
     static let shared = DesktopWallpaperManager()
 
@@ -32,28 +33,40 @@ final class DesktopWallpaperManager {
         let wnc = NSWorkspace.shared.notificationCenter
 
         observers.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self, let s = self.settings, s.isDesktopActive else { return }
-            self.reconcileScreens()
+            Task { @MainActor [weak self] in
+                guard let self, let s = self.settings, s.isDesktopActive else { return }
+                self.reconcileScreens()
+            }
         })
         observers.append(nc.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
-            self?.isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-            self?.updatePauseState()
+            Task { @MainActor [weak self] in
+                self?.isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                self?.updatePauseState()
+            }
         })
         observers.append(wnc.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.isSystemAsleep = true
-            self?.updatePauseState()
+            Task { @MainActor [weak self] in
+                self?.isSystemAsleep = true
+                self?.updatePauseState()
+            }
         })
         observers.append(wnc.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.isSystemAsleep = false
-            self?.updatePauseState()
+            Task { @MainActor [weak self] in
+                self?.isSystemAsleep = false
+                self?.updatePauseState()
+            }
         })
         observers.append(wnc.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.isSystemAsleep = true
-            self?.updatePauseState()
+            Task { @MainActor [weak self] in
+                self?.isSystemAsleep = true
+                self?.updatePauseState()
+            }
         })
         observers.append(wnc.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.isSystemAsleep = false
-            self?.updatePauseState()
+            Task { @MainActor [weak self] in
+                self?.isSystemAsleep = false
+                self?.updatePauseState()
+            }
         })
     }
 
@@ -86,7 +99,9 @@ final class DesktopWallpaperManager {
     private func startVisibilityTimer() {
         visibilityTimer?.invalidate()
         visibilityTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.checkFullscreenCoverage()
+            Task { @MainActor [weak self] in
+                self?.checkFullscreenCoverage()
+            }
         }
     }
 
@@ -193,7 +208,8 @@ final class DesktopWallpaperManager {
     private func applyDesktopConfig() {
         guard let settings, settings.isDesktopActive else { return }
         for entry in entries {
-            configureView(entry.view, screen: entry.window.screen ?? NSScreen.main ?? NSScreen.screens[0], settings: settings)
+            guard let screen = entry.window.screen ?? NSScreen.main ?? NSScreen.screens.first else { continue }
+            configureView(entry.view, screen: screen, settings: settings)
         }
         updatePauseState()
     }

@@ -10,6 +10,7 @@ final class OrexinFloatingPanel: NSPanel {
 
 /// Builds the real macOS 26/27 Tahoe Liquid Glass background (`NSGlassEffectView` with style = .regular),
 /// identical to Engram/PanelController.swift, with an `NSVisualEffectView` fallback on macOS 14–15.
+@MainActor
 private func makeLiquidGlassBackground(frame: NSRect) -> NSView {
     if let glassClass = NSClassFromString("NSGlassEffectView") as? NSView.Type {
         let glass = glassClass.init(frame: frame)
@@ -28,6 +29,7 @@ private func makeLiquidGlassBackground(frame: NSRect) -> NSView {
     return effect
 }
 
+@MainActor
 private func applyContinuousCornerRadius(_ view: NSView?, radius: CGFloat) {
     guard let view else { return }
     view.wantsLayer = true

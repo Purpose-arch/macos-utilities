@@ -5,6 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private let settings = SettingsStore()
     private let monitor = ClipboardMonitor()
+    private let captureQueue = DispatchQueue(label: "com.local.engram.capture", qos: .userInitiated)
     private let hotKeyManager = HotKeyManager()
     private var panelController: PanelController!
     private var importWindowController: ImportWindowController?
@@ -83,14 +84,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         monitor.onCapture = { [weak self] payload in
             guard let self else { return }
-            do {
-                if let _ = try self.storage.upsert(payload: payload, preferHEIC: self.settings.preferHEIC) {
-                    DispatchQueue.main.async {
-                        self.reloadPanelItems()
+            let preferHEIC = self.settings.preferHEIC
+            self.captureQueue.async { [weak self] in
+                guard let self else { return }
+                do {
+                    if let _ = try self.storage.upsert(payload: payload, preferHEIC: preferHEIC) {
+                        DispatchQueue.main.async {
+                            self.reloadPanelItems()
+                        }
                     }
+                } catch {
+                    NSLog("Engram capture error: %@", error.localizedDescription)
                 }
-            } catch {
-                NSLog("Engram capture error: %@", error.localizedDescription)
             }
         }
         monitor.start()
